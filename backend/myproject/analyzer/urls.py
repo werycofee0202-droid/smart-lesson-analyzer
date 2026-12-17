@@ -2,6 +2,6 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
-    path("", views.lesson_list, name="lesson_list"),
-    path("lesson/<int:pk>/", views.lesson_detail, name="lesson_detail"),
+    path("api/lessons/", views.lesson_collection, name="lesson_collection"),
+    path("api/lessons/<int:pk>/", views.lesson_detail_api, name="lesson_detail_api"),
 ]
