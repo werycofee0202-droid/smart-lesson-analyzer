@@ -1,0 +1,12 @@
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.sqlite3-journal
+/myproject/media/
+*.mp3
+*.wav
+*.m4a
+*.ogg
+.env
+.vscode/
