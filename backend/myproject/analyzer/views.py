@@ -82,12 +82,26 @@ def _serialize_lesson(lesson, include_details=False):
     return data
 
 
+def _user_role(request):
+    if not request.user.is_authenticated:
+        return None
+    return getattr(getattr(request.user, "profile", None), "role", "teacher")
+
+
 @csrf_exempt
 @require_http_methods(["GET", "POST"])
 def lesson_collection(request):
     if request.method == "GET":
-        lessons = Lesson.objects.order_by("-created_at")
-        return JsonResponse({"lessons": [_serialize_lesson(item) for item in lessons]})
+        if not request.user.is_authenticated:
+            return JsonResponse({"error": "Нужна авторизация."}, status=401)
+        role = _user_role(request)
+        qs = Lesson.objects.order_by("-created_at")
+        if role != "methodist":
+            qs = qs.filter(owner=request.user)
+        return JsonResponse({"lessons": [_serialize_lesson(item) for item in qs]})
+
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Нужна авторизация."}, status=401)
 
     form = LessonUploadForm(request.POST, request.FILES)
     if not form.is_valid():
@@ -98,6 +112,7 @@ def lesson_collection(request):
         return JsonResponse({"errors": {"audio_file": [file_error]}}, status=400)
 
     lesson = form.save(commit=False)
+    lesson.owner = request.user
     lesson.status = "pending"
     lesson.save()
     worker = threading.Thread(target=_run_analysis, args=(lesson.pk,), daemon=True)
@@ -107,5 +122,10 @@ def lesson_collection(request):
 
 @require_http_methods(["GET"])
 def lesson_detail_api(request, pk):
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Нужна авторизация."}, status=401)
     lesson = get_object_or_404(Lesson, pk=pk)
+    role = _user_role(request)
+    if role != "methodist" and lesson.owner_id != request.user.id:
+        return JsonResponse({"error": "Нет доступа к этому уроку."}, status=403)
     return JsonResponse(_serialize_lesson(lesson, include_details=True))
