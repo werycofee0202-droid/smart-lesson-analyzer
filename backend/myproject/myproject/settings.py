@@ -137,3 +137,11 @@ CORS_ALLOWED_ORIGINS = [
 import os
 os.environ.setdefault("WHISPER_DEVICE", "cuda")
 os.environ.setdefault("WHISPER_COMPUTE_TYPE", "float16")
+CORS_ALLOW_CREDENTIALS = True
+SESSION_COOKIE_SAMESITE = "Lax"   
+SESSION_COOKIE_HTTPONLY = True
+CSRF_COOKIE_SAMESITE = "Lax"
+CSRF_TRUSTED_ORIGINS = [
+    "http://127.0.0.1:3000",
+    "http://localhost:3000",
+]

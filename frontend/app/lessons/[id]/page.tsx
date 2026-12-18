@@ -5,7 +5,6 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
-
 type SegmentItem = {
   start: number;
   end: number;
@@ -76,6 +75,7 @@ export default function LessonDetailPage() {
       try {
         const res = await fetch(`${API_URL}/api/lessons/${params.id}/`, {
           cache: "no-store",
+          credentials: "include",
         });
         if (!res.ok) {
           if (active) setLoading(false);

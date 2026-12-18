@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
@@ -18,8 +19,18 @@ type LessonItem = {
   created_at: string;
 };
 
+type CurrentUser = {
+  id: number;
+  username: string;
+  email: string;
+  role: "teacher" | "methodist";
+};
+
 export default function HomePage() {
+  const router = useRouter();
   const [lessons, setLessons] = useState<LessonItem[]>([]);
+  const [user, setUser] = useState<CurrentUser | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const [title, setTitle] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -27,18 +38,42 @@ export default function HomePage() {
 
   const loadLessons = useCallback(async () => {
     try {
-      const res = await fetch(`${API_URL}/api/lessons/`, { cache: "no-store" });
+      const res = await fetch(`${API_URL}/api/lessons/`, {
+        cache: "no-store",
+        credentials: "include",
+      });
       if (!res.ok) return;
       const data = await res.json();
       setLessons(data.lessons || []);
     } catch {
-    
+      // ignore
     }
   }, []);
 
   useEffect(() => {
+    async function checkAuth() {
+      try {
+        const res = await fetch(`${API_URL}/api/auth/me/`, {
+          credentials: "include",
+          cache: "no-store",
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setUser(data.user);
+        }
+      } catch {
+        // ignore
+      } finally {
+        setAuthChecked(true);
+      }
+    }
+    checkAuth();
+  }, []);
+
+  useEffect(() => {
+    if (!authChecked || !user) return;
     loadLessons();
-  }, [loadLessons]);
+  }, [authChecked, user, loadLessons]);
 
   useEffect(() => {
     const hasActive = lessons.some(
@@ -63,6 +98,7 @@ export default function HomePage() {
       formData.append("audio_file", file);
       const res = await fetch(`${API_URL}/api/lessons/`, {
         method: "POST",
+        credentials: "include",
         body: formData,
       });
       const data = await res.json();
@@ -78,14 +114,67 @@ export default function HomePage() {
     } finally {
       setSubmitting(false);
     }
-  }``
+  }
+
+  async function handleLogout() {
+    await fetch(`${API_URL}/api/auth/logout/`, {
+      method: "POST",
+      credentials: "include",
+    });
+    setUser(null);
+    setLessons([]);
+    router.push("/auth");
+  }
+
+  if (!authChecked) {
+    return (
+      <main className="min-h-screen bg-neutral-950 p-10 text-sm text-neutral-400">
+        Проверка авторизации...
+      </main>
+    );
+  }
+
+  if (!user) {
+    return (
+      <main className="min-h-screen bg-neutral-950 text-neutral-100">
+        <div className="mx-auto max-w-md px-6 py-16 text-center">
+          <h1 className="text-2xl font-semibold tracking-tight">Speak-Peak</h1>
+          <p className="mt-2 text-sm text-neutral-400">
+            Нужно войти, чтобы загружать уроки и смотреть отчёты.
+          </p>
+          <Link
+            href="/auth"
+            className="mt-6 inline-block rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-500"
+          >
+            Войти или зарегистрироваться
+          </Link>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="min-h-screen bg-neutral-950 text-neutral-100">
       <div className="mx-auto max-w-4xl px-6 py-12">
-       <header className="mb-10 border-b border-neutral-800 pb-6">
-  <h1 className="text-2xl font-semibold tracking-tight">Speak-Peak</h1>
-</header>
+        <header className="mb-10 flex items-center justify-between border-b border-neutral-800 pb-6">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">Speak-Peak — Анализ лекций</h1>
+            <p className="mt-1 text-sm text-neutral-400">
+              Распознавание речи, расчёт темпа и посегментный разбор
+            </p>
+          </div>
+          <div className="flex items-center gap-3 text-xs text-neutral-400">
+            <span>
+              {user.username} · {user.role === "methodist" ? "методист" : "педагог"}
+            </span>
+            <button
+              onClick={handleLogout}
+              className="rounded-lg border border-neutral-800 px-3 py-1.5 text-neutral-200 hover:border-neutral-700"
+            >
+              Выйти
+            </button>
+          </div>
+        </header>
 
         <section className="mb-12 rounded-xl border border-neutral-800 bg-neutral-900/60 p-6">
           <h2 className="mb-4 text-base font-medium">Новая запись</h2>
@@ -121,7 +210,9 @@ export default function HomePage() {
         </section>
 
         <section>
-          <h2 className="mb-4 text-base font-medium">Загруженные лекции</h2>
+          <h2 className="mb-4 text-base font-medium">
+            {user.role === "methodist" ? "Все лекции" : "Мои лекции"}
+          </h2>
           <div className="divide-y divide-neutral-800 rounded-xl border border-neutral-800 bg-neutral-900/40">
             {lessons.length === 0 ? (
               <div className="p-6 text-sm text-neutral-400">Пока записей нет.</div>
