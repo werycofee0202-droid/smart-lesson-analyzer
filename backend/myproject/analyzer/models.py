@@ -1,5 +1,6 @@
 from django.db import models
 
+
 class Lesson(models.Model):
     STATUS_CHOICES = [
         ("pending", "pending"),
@@ -13,6 +14,7 @@ class Lesson(models.Model):
     error_message = models.TextField(blank=True)
     transcript = models.TextField(blank=True)
     segments = models.JSONField(default=list, blank=True)
+    analytics = models.JSONField(default=dict, blank=True)
     duration = models.FloatField(default=0.0)
     speech_seconds = models.FloatField(default=0.0)
     word_count = models.IntegerField(default=0)

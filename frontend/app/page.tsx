@@ -78,13 +78,13 @@ export default function HomePage() {
     } finally {
       setSubmitting(false);
     }
-  }
+  }``
 
   return (
     <main className="min-h-screen bg-neutral-950 text-neutral-100">
       <div className="mx-auto max-w-4xl px-6 py-12">
        <header className="mb-10 border-b border-neutral-800 pb-6">
-  <h1 className="text-2xl font-semibold tracking-tight">кейс2: тест</h1>
+  <h1 className="text-2xl font-semibold tracking-tight">Speak-Peak</h1>
 </header>
 
         <section className="mb-12 rounded-xl border border-neutral-800 bg-neutral-900/60 p-6">
