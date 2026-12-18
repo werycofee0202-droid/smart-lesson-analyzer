@@ -1,4 +1,7 @@
+from django.conf import settings
 from django.db import models
+from django.db.models.signals import post_save
+from django.dispatch import receiver
 
 
 class Lesson(models.Model):
@@ -8,6 +11,13 @@ class Lesson(models.Model):
         ("done", "done"),
         ("error", "error"),
     ]
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="lessons",
+    )
     title = models.CharField(max_length=255)
     audio_file = models.FileField(upload_to="lessons/")
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending")
@@ -24,3 +34,26 @@ class Lesson(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class Profile(models.Model):
+    ROLE_CHOICES = [
+        ("teacher", "Педагог"),
+        ("methodist", "Методист"),
+    ]
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="profile",
+    )
+    role = models.CharField(max_length=20, choices=ROLE_CHOICES, default="teacher")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.user.username} ({self.role})"
+
+
+@receiver(post_save, sender=settings.AUTH_USER_MODEL)
+def create_profile(sender, instance, created, **kwargs):
+    if created:
+        Profile.objects.create(user=instance)
