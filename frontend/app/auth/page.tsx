@@ -2,119 +2,91 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+import { useState, type FormEvent } from "react";
+import { API_URL, type CurrentUser } from "../lesson-api";
+import { Icon, PublicLayout } from "../ui";
 
 export default function AuthPage() {
   const router = useRouter();
   const [mode, setMode] = useState<"login" | "register">("login");
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [role, setRole] = useState<"teacher" | "methodist">("teacher");
+  const [role, setRole] = useState<CurrentUser["role"]>("teacher");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const registering = mode === "register";
 
-  async function handleSubmit() {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (loading) return;
     setError("");
-    if (!username.trim() || !password) {
-      setError("Введи логин и пароль.");
+    const form = new FormData(event.currentTarget);
+    const username = String(form.get("username") ?? "").trim();
+    const password = String(form.get("password") ?? "");
+    if (!username || !password) {
+      setError("Введите логин и пароль.");
       return;
     }
+
+    let navigating = false;
     setLoading(true);
     try {
-      const endpoint = mode === "login" ? "/api/auth/login/" : "/api/auth/register/";
-      const body: Record<string, string> = { username: username.trim(), password };
-      if (mode === "register") body.role = role;
-
-      const res = await fetch(`${API_URL}${endpoint}`, {
+      const response = await fetch(`${API_URL}/api/auth/${mode}/`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify(body),
+        body: JSON.stringify(registering ? { username, password, role } : { username, password }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || "Ошибка запроса.");
+      const data = await response.json();
+      if (!response.ok) {
+        setError(data.error || "Не удалось выполнить запрос.");
         return;
       }
+      navigating = true;
       router.push("/");
       router.refresh();
     } catch {
       setError("Ошибка соединения с сервером.");
     } finally {
-      setLoading(false);
+      if (!navigating) setLoading(false);
     }
   }
 
   return (
-    <main className="min-h-screen bg-neutral-950 text-neutral-100">
-      <div className="mx-auto max-w-md px-6 py-16">
-        <Link href="/" className="text-xs text-neutral-400 hover:text-neutral-200">
-          ← На главную
-        </Link>
-
-        <h1 className="mt-4 text-2xl font-semibold tracking-tight">
-          {mode === "login" ? "Вход" : "Регистрация"}
-        </h1>
-
-        <div className="mt-8 space-y-4">
-          <div>
-            <label className="mb-1.5 block text-xs text-neutral-400">Логин</label>
-            <input
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              className="w-full rounded-lg border border-neutral-800 bg-neutral-950 px-3.5 py-2.5 text-sm text-neutral-100 outline-none focus:border-blue-500"
-            />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-xs text-neutral-400">Пароль</label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-lg border border-neutral-800 bg-neutral-950 px-3.5 py-2.5 text-sm text-neutral-100 outline-none focus:border-blue-500"
-            />
-          </div>
-
-          {mode === "register" && (
-            <div>
-              <label className="mb-1.5 block text-xs text-neutral-400">Роль</label>
-              <select
-                value={role}
-                onChange={(e) => setRole(e.target.value as "teacher" | "methodist")}
-                className="w-full rounded-lg border border-neutral-800 bg-neutral-950 px-3.5 py-2.5 text-sm text-neutral-100 outline-none focus:border-blue-500"
-              >
+    <PublicLayout>
+      <Link href="/" className="text-link mb-4 text-sm"><Icon name="arrowLeft" className="size-4" /> На главную</Link>
+      <section className="panel p-5 sm:p-8" aria-labelledby="auth-title">
+        <div className="icon-tile mb-4"><Icon name="lock" /></div>
+        <h1 id="auth-title" className="section-title">{registering ? "Регистрация" : "Вход в Speak-Peak"}</h1>
+        <form onSubmit={handleSubmit} className="mt-6 grid gap-4">
+          <label className="field">
+            Логин
+            <input className="field-control" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required disabled={loading} />
+          </label>
+          <label className="field">
+            Пароль
+            <input className="field-control" name="password" type="password" autoComplete={registering ? "new-password" : "current-password"} required disabled={loading} />
+          </label>
+          {registering && (
+            <label className="field">
+              Роль
+              <select className="field-control" value={role} onChange={(event) => setRole(event.target.value as CurrentUser["role"])} disabled={loading}>
                 <option value="teacher">Педагог</option>
                 <option value="methodist">Методист</option>
               </select>
-            </div>
+            </label>
           )}
-
-          {error && <p className="text-sm text-red-400">{error}</p>}
-
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={loading}
-            className="w-full rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
-          >
-            {loading ? "Отправка..." : mode === "login" ? "Войти" : "Зарегистрироваться"}
+          {error && <p className="notice-error" role="alert">{error}</p>}
+          <button type="submit" disabled={loading} className="button-primary mt-1 w-full">
+            {loading ? "Отправляем…" : registering ? "Зарегистрироваться" : "Войти"}<Icon name="arrowRight" className="size-4" />
           </button>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            setMode(mode === "login" ? "register" : "login");
+        </form>
+        <p className="mt-5 border-t border-line pt-5 text-center text-sm text-muted">
+          {registering ? "Уже есть аккаунт? " : "Нет аккаунта? "}
+          <button type="button" disabled={loading} className="text-link" onClick={() => {
+            setMode(registering ? "login" : "register");
             setError("");
-          }}
-          className="mt-4 text-xs text-neutral-400 underline hover:text-neutral-200"
-        >
-          {mode === "login" ? "Нет аккаунта? Зарегистрироваться" : "Уже есть аккаунт? Войти"}
-        </button>
-      </div>
-    </main>
+          }}>{registering ? "Войти" : "Зарегистрироваться"}</button>
+        </p>
+      </section>
+    </PublicLayout>
   );
 }

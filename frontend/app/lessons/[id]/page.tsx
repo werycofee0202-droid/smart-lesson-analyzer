@@ -2,332 +2,152 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { API_URL, formatDate } from "../../lesson-api";
+import { Icon, PublicLayout, Status, Waveform } from "../../ui";
+import { Workspace } from "../../workspace";
+import { LessonReport, type LessonDetail } from "./report";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
-type SegmentItem = {
-  start: number;
-  end: number;
-  wpm: number;
-  text: string;
-};
-
-type StageItem = {
-  label: string;
-  detected: boolean;
-  mentions_count: number;
-  evidence: { segment_index: number; start: number; end: number; quote: string }[];
-};
-
-type MethodicalReport = {
-  source: string;
-  stages_detected: number;
-  stages_total: number;
-  questions_count: number;
-  explanation_density: number;
-  stages: Record<string, StageItem>;
-  for_teacher: { summary: string; recommendations: string[] };
-  for_methodist: { summary: string; recommendations: string[] };
-  transcript_preview: string;
-};
-
-type Analytics = {
-  pauses_count: number;
-  pauses: { after_segment: number; before_segment: number; start: number; end: number; duration: number }[];
-  fastest_segment: { index: number; start: number; end: number; wpm: number; text: string } | null;
-  slowest_segment: { index: number; start: number; end: number; wpm: number; text: string } | null;
-  fillers_total: number;
-  fillers: Record<string, number>;
-  repeats_total: number;
-  repeats: Record<string, number>;
-  unique_words: number;
-  avg_words_per_segment: number;
-  methodical_report: MethodicalReport;
-};
-
-type LessonDetail = {
-  id: number;
-  title: string;
-  status: "pending" | "processing" | "done" | "error";
-  error_message: string;
-  audio_url: string | null;
-  transcript: string;
-  segments: SegmentItem[];
-  analytics: Analytics | null;
-  duration: number;
-  speech_seconds: number;
-  word_count: number;
-  avg_wpm: number;
-  avg_cpm: number;
-};
+const backLink = (
+  <Link href="/#history" className="text-link mb-4 text-sm">
+    <Icon name="arrowLeft" className="size-4" /> К истории уроков
+  </Link>
+);
 
 export default function LessonDetailPage() {
-  const params = useParams<{ id: string }>();
-  const [lesson, setLesson] = useState<LessonDetail | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { id } = useParams<{ id: string }>();
+  return <LessonView key={id} id={id} />;
+}
+
+function LessonView({ id }: { id: string }) {
+  const [lesson, setLesson] = useState<LessonDetail>();
+  const [problem, setProblem] = useState("");
+  const [needsSignIn, setNeedsSignIn] = useState(false);
+  const [request, setRequest] = useState(0);
+  const audio = useRef<HTMLAudioElement>(null);
 
   useEffect(() => {
-    if (!params?.id) return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    let previouslyProcessing = false;
 
     async function fetchDetail() {
       try {
-        const res = await fetch(`${API_URL}/api/lessons/${params.id}/`, {
+        const response = await fetch(`${API_URL}/api/lessons/${encodeURIComponent(id)}/`, {
           cache: "no-store",
           credentials: "include",
+          signal: controller.signal,
         });
-        if (!res.ok) {
-          if (active) setLoading(false);
+        if (controller.signal.aborted) return;
+        if ([401, 403, 404].includes(response.status)) {
+          setLesson(undefined);
+          setNeedsSignIn(response.status === 401);
+          setProblem(response.status === 401 ? "Войдите, чтобы открыть урок."
+            : response.status === 403 ? "У вас нет доступа к этому уроку."
+            : "Урок не найден.");
           return;
         }
-        const data: LessonDetail = await res.json();
-        if (!active) return;
+        if (!response.ok) throw new Error();
+        const data: LessonDetail = await response.json();
+        if (controller.signal.aborted) return;
         setLesson(data);
-        setLoading(false);
-        if (data.status === "pending" || data.status === "processing") {
-          timer = setTimeout(fetchDetail, 2500);
-        }
+        setProblem("");
+        setNeedsSignIn(false);
+        previouslyProcessing = data.status === "pending" || data.status === "processing";
       } catch {
-        if (active) setLoading(false);
+        if (controller.signal.aborted) return;
+        setProblem("Не удалось получить данные урока. Проверьте соединение.");
       }
+      if (previouslyProcessing) timer = setTimeout(fetchDetail, 2500);
     }
 
-    fetchDetail();
+    void fetchDetail();
     return () => {
-      active = false;
-      if (timer) clearTimeout(timer);
+      controller.abort();
+      clearTimeout(timer);
     };
-  }, [params?.id]);
-
-  if (loading) {
-    return (
-      <main className="min-h-screen bg-neutral-950 p-10 text-sm text-neutral-400">
-        Загрузка данных...
-      </main>
-    );
-  }
+  }, [id, request]);
 
   if (!lesson) {
     return (
-      <main className="min-h-screen bg-neutral-950 p-10 text-sm text-neutral-300">
-        Урок не найден.{" "}
-        <Link href="/" className="text-blue-400 underline">
-          Назад
-        </Link>
-      </main>
+      <PublicLayout>
+        {backLink}
+        <section className="panel p-5 sm:p-6">
+          <h1 className="section-title">Урок</h1>
+          <p className="mt-2 text-sm text-muted" role="status">{problem || "Загружаем данные…"}</p>
+          {needsSignIn && <Link href="/auth" className="button-primary mt-4">Войти</Link>}
+          {problem.startsWith("Не удалось") && (
+            <button type="button" className="button-secondary mt-4" onClick={() => {
+              setProblem("");
+              setRequest((value) => value + 1);
+            }}>Повторить запрос</button>
+          )}
+        </section>
+      </PublicLayout>
     );
   }
 
-  const audioSrc = lesson.audio_url
-    ? lesson.audio_url.startsWith("http")
-      ? lesson.audio_url
-      : `${API_URL}${lesson.audio_url}`
-    : null;
+  const audioSrc = lesson.audio_url ? new URL(lesson.audio_url, API_URL).href : null;
+  const processing = lesson.status === "pending" || lesson.status === "processing";
 
-  const analytics = lesson.analytics;
-  const methodical = analytics?.methodical_report;
+  function seek(seconds: number) {
+    const player = audio.current;
+    if (!player) return;
+    player.currentTime = seconds;
+    void player.play().catch(() => player.focus());
+  }
 
   return (
-    <main className="min-h-screen bg-neutral-950 text-neutral-100">
-      <div className="mx-auto max-w-4xl px-6 py-12">
-        <Link href="/" className="text-xs text-neutral-400 hover:text-neutral-200">
-          ← К списку лекций
-        </Link>
-
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 border-b border-neutral-800 pb-6">
-          <h1 className="text-2xl font-semibold tracking-tight">{lesson.title}</h1>
-          <span className="rounded-md border border-neutral-800 bg-neutral-900 px-3 py-1 text-xs text-neutral-300">
-            {lesson.status}
-          </span>
+    <Workspace lessonPage>
+      {backLink}
+      <header className="mb-6">
+        <p className="mb-2 text-sm font-semibold text-muted">{lesson.status === "done" ? "Отчёт по уроку" : "Обработка аудио"}</p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
+          <h1 className="page-title min-w-0 [overflow-wrap:anywhere]">{lesson.title}</h1>
+          <div role="status"><Status status={lesson.status} /></div>
         </div>
+        <p className="mt-2 text-sm text-muted">Загружено <time dateTime={lesson.created_at}>{formatDate(lesson.created_at)}</time></p>
+      </header>
 
-        {audioSrc && (
-          <div className="mt-6">
-            <audio controls src={audioSrc} className="w-full" />
+      {audioSrc && (
+        <section className="report-panel mb-5" aria-labelledby="audio-title">
+          <div className="mb-3 flex items-center gap-3">
+            <div className="icon-tile"><Icon name="audio" /></div>
+            <h2 id="audio-title" className="font-semibold">Аудиозапись урока</h2>
           </div>
-        )}
-
-        {lesson.status === "error" && (
-          <div className="mt-6 rounded-xl border border-red-900/60 bg-red-950/30 p-4 text-sm text-red-300">
-            Ошибка обработки: {lesson.error_message || "неизвестная ошибка"}
-          </div>
-        )}
-
-        <section className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <div className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
-            <div className="text-xs text-neutral-400">Длительность</div>
-            <div className="mt-1 text-lg font-semibold">{lesson.duration} сек</div>
-          </div>
-          <div className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
-            <div className="text-xs text-neutral-400">Время речи</div>
-            <div className="mt-1 text-lg font-semibold">{lesson.speech_seconds} сек</div>
-          </div>
-          <div className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
-            <div className="text-xs text-neutral-400">Темп (WPM)</div>
-            <div className="mt-1 text-lg font-semibold">{lesson.avg_wpm} слов/мин</div>
-          </div>
-          <div className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
-            <div className="text-xs text-neutral-400">Слов / CPM</div>
-            <div className="mt-1 text-lg font-semibold">
-              {lesson.word_count} / {lesson.avg_cpm}
-            </div>
-          </div>
+          <audio ref={audio} controls preload="metadata" src={audioSrc} className="block h-12 w-full" aria-label="Аудиозапись урока" />
         </section>
+      )}
 
-        {analytics && (
-          <>
-            <section className="mt-8 rounded-xl border border-neutral-800 bg-neutral-900/40 p-6">
-              <h2 className="mb-4 text-base font-medium">Речевая аналитика</h2>
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                <div>
-                  <div className="text-xs text-neutral-400">Слов-паразитов</div>
-                  <div className="mt-1 text-lg font-semibold">{analytics.fillers_total}</div>
-                </div>
-                <div>
-                  <div className="text-xs text-neutral-400">Повторов</div>
-                  <div className="mt-1 text-lg font-semibold">{analytics.repeats_total}</div>
-                </div>
-                <div>
-                  <div className="text-xs text-neutral-400">Пауз (≥1.5с)</div>
-                  <div className="mt-1 text-lg font-semibold">{analytics.pauses_count}</div>
-                </div>
-                <div>
-                  <div className="text-xs text-neutral-400">Уникальных слов</div>
-                  <div className="mt-1 text-lg font-semibold">{analytics.unique_words}</div>
-                </div>
-              </div>
+      {problem && <p className="notice-error mb-5" role="alert">{problem} Обновление продолжится автоматически.</p>}
 
-              {analytics.fillers_total > 0 && (
-                <div className="mt-4">
-                  <div className="mb-1 text-xs text-neutral-400">Слова-паразиты</div>
-                  <div className="flex flex-wrap gap-2">
-                    {Object.entries(analytics.fillers).map(([word, count]) => (
-                      <span
-                        key={word}
-                        className="rounded-md border border-neutral-700 bg-neutral-800 px-2 py-1 text-xs"
-                      >
-                        {word} × {count}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
+      {processing && (
+        <section className="upload-hero" aria-labelledby="phase" role="status">
+          <div>
+            <h2 id="phase" className="section-title">{lesson.status === "pending" ? "Ожидаем обработки" : "Распознаём и анализируем запись"}</h2>
+            <p className="mt-2 text-sm leading-6 text-muted">
+              {lesson.status === "pending" ? "Аудио загружено и поставлено в очередь." : "Отчёт появится здесь, когда обработка завершится."}
+            </p>
+          </div>
+          <div className="mt-3 min-w-0 lg:mt-0"><Waveform active /></div>
+        </section>
+      )}
 
-              {analytics.pauses_count > 0 && (
-                <div className="mt-4">
-                  <div className="mb-1 text-xs text-neutral-400">Длинные паузы</div>
-                  <div className="flex flex-wrap gap-2">
-                    {analytics.pauses.map((p, i) => (
-                      <span
-                        key={i}
-                        className="rounded-md border border-neutral-700 bg-neutral-800 px-2 py-1 text-xs"
-                      >
-                        {p.start}s–{p.end}s ({p.duration}с)
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </section>
-
-            {methodical && (
-              <>
-                <section className="mt-8 rounded-xl border border-neutral-800 bg-neutral-900/40 p-6">
-                  <h2 className="mb-4 text-base font-medium">
-                    Этапы урока ({methodical.stages_detected} из {methodical.stages_total})
-                  </h2>
-                  <div className="space-y-3">
-                    {Object.entries(methodical.stages).map(([key, stage]) => (
-                      <div
-                        key={key}
-                        className="rounded-lg border border-neutral-800 bg-neutral-950/50 p-4"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-sm font-medium">{stage.label}</span>
-                          <span
-                            className={`rounded-md px-2 py-0.5 text-xs ${
-                              stage.detected
-                                ? "bg-emerald-900/50 text-emerald-300"
-                                : "bg-neutral-800 text-neutral-400"
-                            }`}
-                          >
-                            {stage.detected ? "найдено" : "не найдено"}
-                          </span>
-                        </div>
-                        {stage.evidence.length > 0 && (
-                          <div className="mt-2 space-y-1">
-                            {stage.evidence.map((ev, i) => (
-                              <div key={i} className="text-xs text-neutral-400">
-                                {ev.start}s — «{ev.quote}»
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </section>
-
-                <section className="mt-8 grid gap-6 sm:grid-cols-2">
-                  <div className="rounded-xl border border-neutral-800 bg-neutral-900/40 p-6">
-                    <h2 className="mb-3 text-base font-medium">Для педагога</h2>
-                    <p className="text-sm text-neutral-300">{methodical.for_teacher.summary}</p>
-                    <ul className="mt-3 space-y-2">
-                      {methodical.for_teacher.recommendations.map((rec, i) => (
-                        <li key={i} className="flex gap-2 text-sm text-neutral-300">
-                          <span className="text-neutral-500">•</span>
-                          <span>{rec}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                  <div className="rounded-xl border border-neutral-800 bg-neutral-900/40 p-6">
-                    <h2 className="mb-3 text-base font-medium">Для методиста</h2>
-                    <p className="text-sm text-neutral-300">{methodical.for_methodist.summary}</p>
-                    <ul className="mt-3 space-y-2">
-                      {methodical.for_methodist.recommendations.map((rec, i) => (
-                        <li key={i} className="flex gap-2 text-sm text-neutral-300">
-                          <span className="text-neutral-500">•</span>
-                          <span>{rec}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </section>
-              </>
-            )}
-          </>
-        )}
-
-        <section className="mt-8 rounded-xl border border-neutral-800 bg-neutral-900/40 p-6">
-          <h2 className="mb-3 text-base font-medium">Расшифровка</h2>
-          <p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-200">
-            {lesson.transcript || "Текст появится после завершения обработки."}
+      {lesson.status === "error" && (
+        <section className="notice-error" role="alert">
+          <h2 className="flex items-center gap-2 font-semibold"><Icon name="error" className="size-5" /> Не удалось обработать запись</h2>
+          <p className="mt-2">
+            {lesson.error_message?.includes("Invalid data found when processing input")
+              ? "Не удалось прочитать аудиофайл. Проверьте, что запись воспроизводится, или выберите другой файл."
+              : "Попробуйте загрузить запись ещё раз."}
           </p>
+          <Link className="text-link mt-3" href="/#upload">К загрузке аудио <Icon name="arrowRight" className="size-4" /></Link>
         </section>
+      )}
 
-        <section className="mt-8">
-          <h2 className="mb-3 text-base font-medium">Сегменты и темп</h2>
-          <div className="divide-y divide-neutral-800 rounded-xl border border-neutral-800 bg-neutral-900/40">
-            {lesson.segments && lesson.segments.length > 0 ? (
-              lesson.segments.map((seg, idx) => (
-                <div key={idx} className="px-5 py-3.5 text-sm">
-                  <div className="mb-1 flex items-center justify-between text-xs text-neutral-400">
-                    <span>
-                      {seg.start}s — {seg.end}s
-                    </span>
-                    <span>{seg.wpm} слов/мин</span>
-                  </div>
-                  <p className="text-neutral-200">{seg.text}</p>
-                </div>
-              ))
-            ) : (
-              <div className="p-5 text-sm text-neutral-400">Сегментов пока нет.</div>
-            )}
-          </div>
-        </section>
-      </div>
-    </main>
+      {lesson.status === "done" && (
+        <LessonReport lesson={lesson} onSeek={audioSrc ? seek : undefined} />
+      )}
+    </Workspace>
   );
 }

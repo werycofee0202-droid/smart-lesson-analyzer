@@ -2,252 +2,252 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { API_URL, formatDate, numberFormat, type CurrentUser, type LessonItem } from "./lesson-api";
+import { Icon, PublicLayout, Status, Waveform } from "./ui";
+import { Workspace } from "./workspace";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
-
-type LessonItem = {
-  id: number;
-  title: string;
-  status: "pending" | "processing" | "done" | "error";
-  error_message: string;
-  duration: number;
-  speech_seconds: number;
-  word_count: number;
-  avg_wpm: number;
-  avg_cpm: number;
-  created_at: string;
-};
-
-type CurrentUser = {
-  id: number;
-  username: string;
-  email: string;
-  role: "teacher" | "methodist";
-};
+const formats = ".mp3,.wav,.m4a,.ogg,.webm,.flac";
 
 export default function HomePage() {
   const router = useRouter();
-  const [lessons, setLessons] = useState<LessonItem[]>([]);
-  const [user, setUser] = useState<CurrentUser | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleField = useRef<HTMLInputElement>(null);
+  const uploadField = useRef<HTMLInputElement>(null);
+  const [user, setUser] = useState<CurrentUser>();
   const [authChecked, setAuthChecked] = useState(false);
-  const [title, setTitle] = useState("");
-  const [file, setFile] = useState<File | null>(null);
+  const [authError, setAuthError] = useState(false);
+  const [lessons, setLessons] = useState<LessonItem[]>();
+  const [historyError, setHistoryError] = useState(false);
+  const [historyRequest, setHistoryRequest] = useState(0);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
-
-  const loadLessons = useCallback(async () => {
-    try {
-      const res = await fetch(`${API_URL}/api/lessons/`, {
-        cache: "no-store",
-        credentials: "include",
-      });
-      if (!res.ok) return;
-      const data = await res.json();
-      setLessons(data.lessons || []);
-    } catch {
-      // ignore
-    }
-  }, []);
+  const [uploadError, setUploadError] = useState("");
 
   useEffect(() => {
-    async function checkAuth() {
+    const controller = new AbortController();
+    async function checkSession() {
       try {
-        const res = await fetch(`${API_URL}/api/auth/me/`, {
-          credentials: "include",
+        const response = await fetch(`${API_URL}/api/auth/me/`, {
           cache: "no-store",
+          credentials: "include",
+          signal: controller.signal,
         });
-        if (res.ok) {
-          const data = await res.json();
-          setUser(data.user);
-        }
+        if (response.status === 401) return;
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (!controller.signal.aborted) setUser(data.user);
       } catch {
-        // ignore
+        if (!controller.signal.aborted) setAuthError(true);
       } finally {
-        setAuthChecked(true);
+        if (!controller.signal.aborted) setAuthChecked(true);
       }
     }
-    checkAuth();
+    void checkSession();
+    return () => controller.abort();
   }, []);
 
   useEffect(() => {
-    if (!authChecked || !user) return;
-    loadLessons();
-  }, [authChecked, user, loadLessons]);
+    if (!user) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    let hadActiveLessons = false;
 
-  useEffect(() => {
-    const hasActive = lessons.some(
-      (item) => item.status === "pending" || item.status === "processing"
-    );
-    if (!hasActive) return;
-    const timer = setInterval(loadLessons, 2500);
-    return () => clearInterval(timer);
-  }, [lessons, loadLessons]);
+    async function loadHistory() {
+      try {
+        const response = await fetch(`${API_URL}/api/lessons/`, {
+          cache: "no-store",
+          credentials: "include",
+          signal: controller.signal,
+        });
+        if (response.status === 401) {
+          if (!controller.signal.aborted) router.replace("/auth");
+          return;
+        }
+        if (!response.ok) throw new Error();
+        const data: { lessons: LessonItem[] } = await response.json();
+        if (controller.signal.aborted) return;
+        setLessons(data.lessons);
+        setHistoryError(false);
+        hadActiveLessons = data.lessons.some(({ status }) => status === "pending" || status === "processing");
+      } catch {
+        if (controller.signal.aborted) return;
+        setHistoryError(true);
+      }
+      if (hadActiveLessons) timer = setTimeout(loadHistory, 2500);
+    }
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    setError("");
-    if (!title.trim() || !file) {
-      setError("Укажи название и выбери аудиофайл.");
+    void loadHistory();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [historyRequest, router, user]);
+
+  function openUpload() {
+    setUploadError("");
+    dialog.current?.showModal();
+    titleField.current?.focus();
+  }
+
+  async function upload(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting) return;
+    setUploadError("");
+    const title = titleField.current?.value.trim();
+    const file = uploadField.current?.files?.[0];
+    if (!title || !file) {
+      setUploadError("Укажите название урока и выберите аудиофайл.");
       return;
     }
+
+    let navigating = false;
     setSubmitting(true);
     try {
-      const formData = new FormData();
-      formData.append("title", title.trim());
-      formData.append("audio_file", file);
-      const res = await fetch(`${API_URL}/api/lessons/`, {
+      const body = new FormData();
+      body.append("title", title);
+      body.append("audio_file", file);
+      const response = await fetch(`${API_URL}/api/lessons/`, {
         method: "POST",
         credentials: "include",
-        body: formData,
+        body,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError("Не удалось загрузить файл. Проверь поля формы.");
+      if (response.status === 401) {
+        navigating = true;
+        router.replace("/auth");
         return;
       }
-      setTitle("");
-      setFile(null);
-      setLessons((prev) => [data, ...prev]);
+      const data = await response.json();
+      if (!response.ok) {
+        const errors = Object.values(data.errors ?? {}).flat();
+        setUploadError(errors.join("\n") || data.error || "Не удалось загрузить запись.");
+        return;
+      }
+      navigating = true;
+      router.push(`/lessons/${data.id}`);
     } catch {
-      setError("Ошибка соединения с сервером.");
+      setUploadError("Ошибка соединения с сервером. Попробуйте ещё раз.");
     } finally {
-      setSubmitting(false);
+      if (!navigating) setSubmitting(false);
     }
   }
 
-  async function handleLogout() {
-    await fetch(`${API_URL}/api/auth/logout/`, {
-      method: "POST",
-      credentials: "include",
-    });
-    setUser(null);
-    setLessons([]);
-    router.push("/auth");
-  }
-
-  if (!authChecked) {
-    return (
-      <main className="min-h-screen bg-neutral-950 p-10 text-sm text-neutral-400">
-        Проверка авторизации...
-      </main>
-    );
-  }
+  if (!authChecked) return <PublicLayout><p role="status" className="text-muted">Загрузка…</p></PublicLayout>;
 
   if (!user) {
     return (
-      <main className="min-h-screen bg-neutral-950 text-neutral-100">
-        <div className="mx-auto max-w-md px-6 py-16 text-center">
-          <h1 className="text-2xl font-semibold tracking-tight">Speak-Peak</h1>
-          <p className="mt-2 text-sm text-neutral-400">
-            Нужно войти, чтобы загружать уроки и смотреть отчёты.
-          </p>
-          <Link
-            href="/auth"
-            className="mt-6 inline-block rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-500"
-          >
-            Войти или зарегистрироваться
-          </Link>
-        </div>
-      </main>
+      <PublicLayout>
+        <section className="panel p-6 sm:p-8">
+          <div className="icon-tile mb-5"><Icon name="audio" /></div>
+          <h1 className="page-title">Разбор урока</h1>
+          <p className="mt-3 leading-relaxed text-muted">Загрузите аудиозапись и получите расшифровку, метрики речи и рекомендации по уроку.</p>
+          {authError ? (
+            <p className="notice-error mt-5" role="alert">Сервис временно недоступен. Обновите страницу или попробуйте войти.</p>
+          ) : (
+            <p className="mt-4 text-sm text-muted">Войдите, чтобы загрузить запись и открыть историю уроков.</p>
+          )}
+          <Link className="button-primary mt-6" href="/auth">Войти или зарегистрироваться <Icon name="arrowRight" className="size-4" /></Link>
+        </section>
+      </PublicLayout>
     );
   }
 
   return (
-    <main className="min-h-screen bg-neutral-950 text-neutral-100">
-      <div className="mx-auto max-w-4xl px-6 py-12">
-        <header className="mb-10 flex items-center justify-between border-b border-neutral-800 pb-6">
+    <Workspace user={user}>
+      <section id="upload" aria-labelledby="page-title">
+        <h1 id="page-title" className="page-title">Разбор урока</h1>
+        <p className="mt-2 text-sm leading-6 text-muted sm:text-base">Анализ аудиозаписей уроков для педагогов и методистов.</p>
+        <div className="upload-hero mt-6">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">Speak-Peak — Анализ лекций</h1>
-            <p className="mt-1 text-sm text-neutral-400">
-              Распознавание речи, расчёт темпа и посегментный разбор
-            </p>
-          </div>
-          <div className="flex items-center gap-3 text-xs text-neutral-400">
-            <span>
-              {user.username} · {user.role === "methodist" ? "методист" : "педагог"}
-            </span>
-            <button
-              onClick={handleLogout}
-              className="rounded-lg border border-neutral-800 px-3 py-1.5 text-neutral-200 hover:border-neutral-700"
-            >
-              Выйти
-            </button>
-          </div>
-        </header>
-
-        <section className="mb-12 rounded-xl border border-neutral-800 bg-neutral-900/60 p-6">
-          <h2 className="mb-4 text-base font-medium">Новая запись</h2>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="mb-1.5 block text-xs text-neutral-400">Название лекции</label>
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Например: Введение в алгоритмы"
-                className="w-full rounded-lg border border-neutral-800 bg-neutral-950 px-3.5 py-2.5 text-sm text-neutral-100 outline-none focus:border-blue-500"
-              />
+            <div className="grid size-11 place-items-center rounded-xl border border-blue-100 bg-white text-accent">
+              <Icon name="audio" className="size-5" />
             </div>
-            <div>
-              <label className="mb-1.5 block text-xs text-neutral-400">Аудиофайл</label>
-              <input
-                type="file"
-                accept="audio/*"
-                onChange={(e) => setFile(e.target.files?.[0] || null)}
-                className="block w-full text-sm text-neutral-300 file:mr-4 file:rounded-lg file:border-0 file:bg-neutral-800 file:px-4 file:py-2 file:text-xs file:font-medium file:text-neutral-100 hover:file:bg-neutral-700"
-              />
-            </div>
-            {error && <p className="text-sm text-red-400">{error}</p>}
-            <button
-              type="submit"
-              disabled={submitting}
-              className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
-            >
-              {submitting ? "Отправка..." : "Загрузить и анализировать"}
+            <h2 className="section-title mt-4">Загрузите запись урока</h2>
+            <p className="mt-2 max-w-[36ch] text-sm leading-6 text-muted">Получите расшифровку с таймкодами, метрики речи и методические рекомендации.</p>
+            <button type="button" className="button-primary mt-5" onClick={openUpload}>
+              <Icon name="upload" className="size-4" /> Загрузить аудио
             </button>
-          </form>
-        </section>
+            <p className="mt-3 text-xs leading-5 text-muted">MP3, WAV, M4A, OGG, WEBM, FLAC</p>
+          </div>
+          <div className="mt-4 min-w-0 lg:mt-0"><Waveform /></div>
+        </div>
+      </section>
 
-        <section>
-          <h2 className="mb-4 text-base font-medium">
-            {user.role === "methodist" ? "Все лекции" : "Мои лекции"}
-          </h2>
-          <div className="divide-y divide-neutral-800 rounded-xl border border-neutral-800 bg-neutral-900/40">
-            {lessons.length === 0 ? (
-              <div className="p-6 text-sm text-neutral-400">Пока записей нет.</div>
-            ) : (
-              lessons.map((lesson) => (
-                <div
-                  key={lesson.id}
-                  className="flex flex-wrap items-center justify-between gap-4 px-5 py-4"
-                >
-                  <div>
-                    <Link
-                      href={`/lessons/${lesson.id}`}
-                      className="text-sm font-medium text-neutral-100 hover:text-blue-400"
-                    >
-                      {lesson.title}
+      <section id="history" className="mt-8 sm:mt-10" aria-labelledby="history-title">
+        <h2 id="history-title" className="section-title">История уроков</h2>
+        <p className="mt-1.5 text-sm text-muted">{user.role === "methodist" ? "Записи всех педагогов и результаты анализа" : "Ваши записи и результаты анализа"}</p>
+        {historyError && (
+          <div className="notice-error mt-4">
+            <p role="alert">Не удалось загрузить историю.</p>
+            <button className="mt-1 font-semibold underline" type="button" onClick={() => setHistoryRequest((request) => request + 1)}>Повторить</button>
+          </div>
+        )}
+        <div className="panel mt-4 overflow-hidden">
+          {lessons?.length ? (
+            <>
+              <div aria-hidden="true" className="hidden grid-cols-[minmax(0,1fr)_9rem_8rem_1.25rem] gap-3 border-b border-line bg-slate-50 px-5 py-3 text-xs font-semibold text-muted md:grid">
+                <span>Урок</span><span>Дата загрузки</span><span>Статус</span>
+              </div>
+              <ul className="divide-y divide-line">
+                {lessons.map((lesson) => (
+                  <li key={lesson.id}>
+                    <Link href={`/lessons/${lesson.id}`} className="grid grid-cols-[2.25rem_minmax(0,1fr)_1rem] items-center gap-x-3 gap-y-2 px-4 py-3.5 outline-offset-[-3px] hover:bg-slate-50 md:grid-cols-[minmax(0,1fr)_9rem_8rem_1.25rem] md:px-5">
+                      <span className="col-span-2 flex min-w-0 items-center gap-3 md:col-span-1">
+                        <span className="icon-tile size-9"><Icon name="audio" /></span>
+                        <span className="min-w-0">
+                          <span className="block text-sm font-semibold [overflow-wrap:anywhere]">{lesson.title}</span>
+                          {lesson.status === "done" && (
+                            <span className="mt-0.5 block text-xs text-muted">
+                              {numberFormat.format(lesson.avg_wpm)} слов/мин · {numberFormat.format(lesson.word_count)} слов
+                            </span>
+                          )}
+                        </span>
+                      </span>
+                      <time dateTime={lesson.created_at} className="col-start-2 row-start-2 text-xs text-muted md:col-start-auto md:row-start-auto md:text-sm">{formatDate(lesson.created_at)}</time>
+                      <span className="col-start-2 row-start-3 md:col-start-auto md:row-start-auto"><Status status={lesson.status} /></span>
+                      <Icon name="chevron" className="col-start-3 row-start-1 size-4 text-muted md:col-start-auto md:row-start-auto" />
                     </Link>
-                    <div className="mt-1 text-xs text-neutral-400">
-                      Статус: <span className="text-neutral-200">{lesson.status}</span>
-                      {lesson.status === "done" && (
-                        <> · {lesson.avg_wpm} слов/мин · {lesson.word_count} слов</>
-                      )}
-                    </div>
-                  </div>
-                  <Link
-                    href={`/lessons/${lesson.id}`}
-                    className="rounded-lg border border-neutral-800 px-3 py-1.5 text-xs text-neutral-200 hover:border-neutral-700"
-                  >
-                    Открыть
-                  </Link>
-                </div>
-              ))
-            )}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <div className="flex items-start gap-3 px-4 py-5 sm:px-5">
+              <div className="icon-tile"><Icon name="archive" /></div>
+              <div>
+                <p className="text-sm font-semibold" role="status">{lessons ? "Записей пока нет" : historyError ? "История недоступна" : "Загружаем историю…"}</p>
+                {lessons && <p className="mt-1 text-sm text-muted">Загруженные уроки появятся здесь.</p>}
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <dialog ref={dialog} className="upload-dialog" aria-labelledby="upload-title" onCancel={(event) => {
+        if (submitting) event.preventDefault();
+      }}>
+        <h2 id="upload-title" className="section-title">Загрузить аудио</h2>
+        <form className="mt-5 grid gap-4" onSubmit={upload}>
+          <label className="field">
+            Название урока
+            <input ref={titleField} className="field-control" placeholder="Например, введение в алгоритмы" maxLength={255} required disabled={submitting} />
+          </label>
+          <label className="field">
+            Аудиофайл
+            <input ref={uploadField} className="field-control file:mr-2 file:rounded-md file:border-0 file:bg-blue-50 file:px-2 file:py-1 file:font-semibold file:text-accent-hover" type="file" accept={formats} required disabled={submitting} />
+          </label>
+          {uploadError && <p className="notice-error" role="alert">{uploadError}</p>}
+          {submitting && (
+            <div role="status" className="rounded-xl bg-blue-50 px-4 pt-3 pb-1 text-sm font-medium text-accent-hover">
+              Загружаем аудио…
+              <div className="mx-auto max-w-56"><Waveform active /></div>
+            </div>
+          )}
+          <div className="mt-1 flex flex-wrap justify-end gap-2">
+            <button className="button-secondary" type="button" onClick={() => dialog.current?.close()} disabled={submitting}>Отмена</button>
+            <button className="button-primary" type="submit" disabled={submitting}><Icon name="upload" className="size-4" />Загрузить</button>
           </div>
-        </section>
-      </div>
-    </main>
+        </form>
+      </dialog>
+    </Workspace>
   );
 }
