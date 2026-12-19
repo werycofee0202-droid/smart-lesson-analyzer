@@ -17,6 +17,25 @@ type MethodicalReport = {
   for_teacher: Recommendations;
   for_methodist: Recommendations;
 };
+const aspectLabels = {
+  structure: "Структура урока",
+  clarity: "Ясность объяснения",
+  examples: "Примеры",
+  questions: "Проверка понимания",
+};
+const speechLabels = { pace: "Темп речи", pauses: "Паузы", fillers: "Слова-паразиты" };
+type Evidence = { segment_id: number; start: number; end: number; quote: string };
+type Feedback = { observation: string; action: string; evidence: Evidence | null };
+type LessonFeedback = Feedback & { aspect: keyof typeof aspectLabels };
+type AiReport = {
+  topic: string;
+  summary: string;
+  strengths: LessonFeedback[];
+  improvements: LessonFeedback[];
+  next_lesson: LessonFeedback[];
+  speech: Record<keyof typeof speechLabels, Feedback>;
+  unassessed_aspects: (keyof typeof aspectLabels)[];
+};
 type Analytics = {
   pauses_count?: number;
   pauses?: { start: number; end: number; duration: number }[];
@@ -26,6 +45,7 @@ type Analytics = {
   repeats?: Record<string, number>;
   unique_words?: number;
   methodical_report?: MethodicalReport;
+  ai_report?: AiReport;
 };
 
 export type LessonDetail = LessonItem & {
@@ -34,6 +54,7 @@ export type LessonDetail = LessonItem & {
   transcript: string;
   segments: Segment[];
   analytics: Analytics | null;
+  can_retry_ai: boolean;
 };
 
 type Seek = (seconds: number) => void;
@@ -103,12 +124,84 @@ function Advice({ title, data }: { title: string; data: Recommendations }) {
   );
 }
 
+function FeedbackItem({ item, label, onSeek }: { item: Feedback; label: string; onSeek?: Seek }) {
+  return (
+    <li className="px-4 py-4 sm:px-5">
+      <h4 className="text-sm font-semibold">{label}</h4>
+      <p className="report-copy mt-1">{item.observation}</p>
+      {item.evidence && (
+        <blockquote className="report-copy mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <span className="inline-flex items-center gap-1 text-xs text-muted">
+            <Timecode time={item.evidence.start} onSeek={onSeek} />– {formatTime(item.evidence.end, true)}
+          </span>
+          <span>«{item.evidence.quote}»</span>
+        </blockquote>
+      )}
+      <p className="report-copy mt-2 font-medium">{item.action}</p>
+    </li>
+  );
+}
+
+function FeedbackGroup({ title, items, onSeek }: { title: string; items: LessonFeedback[]; onSeek?: Seek }) {
+  return (
+    <div className="panel min-w-0">
+      <h3 className="border-b border-line px-4 py-3 font-semibold sm:px-5">{title}</h3>
+      {items.length > 0 ? (
+        <ul className="divide-y divide-line">
+          {items.map((item, index) => (
+            <FeedbackItem key={index} label={aspectLabels[item.aspect]} item={item} onSeek={onSeek} />
+          ))}
+        </ul>
+      ) : <p className="report-copy px-4 py-4 sm:px-5">В расшифровке недостаточно подтверждений.</p>}
+    </div>
+  );
+}
+
+function AiRecommendations({ report, onSeek }: { report: AiReport; onSeek?: Seek }) {
+  return (
+    <section aria-labelledby="ai-title">
+      <h2 id="ai-title" className="section-title">Рекомендации ИИ</h2>
+      <div className="report-panel mt-4">
+        <h3 className="font-semibold">{report.topic || "Тему урока определить не удалось"}</h3>
+        <p className="report-copy mt-2">{report.summary || "Для краткого содержания недостаточно данных."}</p>
+        {!!report.unassessed_aspects.length && (
+          <div className="report-copy mt-3">
+            <p>Для оценки следующих аспектов в расшифровке недостаточно подтверждений.</p>
+            <ul className="list-disc pl-5">
+              {report.unassessed_aspects.map((aspect) => <li key={aspect}>{aspectLabels[aspect]}</li>)}
+            </ul>
+          </div>
+        )}
+      </div>
+      <div className="mt-3 grid items-start gap-3 md:grid-cols-2">
+        <FeedbackGroup title="Сильные стороны" items={report.strengths} onSeek={onSeek} />
+        <FeedbackGroup title="Что улучшить" items={report.improvements} onSeek={onSeek} />
+      </div>
+      <div className="mt-3">
+        <FeedbackGroup title="Рекомендации на следующий урок" items={report.next_lesson} onSeek={onSeek} />
+        {report.next_lesson.length > 0 && report.next_lesson.length < 3 && (
+          <p className="report-copy mt-2">В записи недостаточно подтверждений для дополнительных рекомендаций.</p>
+        )}
+      </div>
+      <div className="panel mt-3">
+        <h3 className="border-b border-line px-4 py-3 font-semibold sm:px-5">Речь и паузы</h3>
+        <ul className="divide-y divide-line">
+          {(Object.keys(speechLabels) as (keyof typeof speechLabels)[]).map((key) => (
+            <FeedbackItem key={key} item={report.speech[key]} label={speechLabels[key]} onSeek={onSeek} />
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
 export function LessonReport({ lesson, onSeek }: { lesson: LessonDetail; onSeek?: Seek }) {
   const analytics = lesson.analytics;
   const methodical = analytics?.methodical_report;
 
   return (
     <div className="space-y-8">
+      {analytics?.ai_report && <AiRecommendations report={analytics.ai_report} onSeek={onSeek} />}
       <section aria-labelledby="metrics-title">
         <h2 id="metrics-title" className="section-title">Метрики речи</h2>
         <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 xl:grid-cols-5">
@@ -210,13 +303,15 @@ export function LessonReport({ lesson, onSeek }: { lesson: LessonDetail; onSeek?
               </ul>
             </div>
           </section>
-          <section aria-labelledby="advice-title">
-            <h2 id="advice-title" className="section-title">Рекомендации</h2>
-            <div className="mt-4 grid gap-3 md:grid-cols-2">
-              <Advice title="Для педагога" data={methodical.for_teacher} />
-              <Advice title="Для методиста" data={methodical.for_methodist} />
-            </div>
-          </section>
+          {lesson.status === "done" && !analytics?.ai_report && (
+            <section aria-labelledby="advice-title">
+              <h2 id="advice-title" className="section-title">Рекомендации прежнего отчёта</h2>
+              <div className="mt-4 grid gap-3 md:grid-cols-2">
+                <Advice title="Для педагога" data={methodical.for_teacher} />
+                <Advice title="Для методиста" data={methodical.for_methodist} />
+              </div>
+            </section>
+          )}
         </>
       )}
     </div>

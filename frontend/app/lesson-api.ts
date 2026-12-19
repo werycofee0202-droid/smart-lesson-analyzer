@@ -1,6 +1,10 @@
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
-export type LessonStatus = "pending" | "processing" | "done" | "error";
+export type LessonStatus = "pending" | "processing" | "analyzing" | "done" | "error" | "ai_error";
+
+export function isLessonActive(status: LessonStatus) {
+  return status === "pending" || status === "processing" || status === "analyzing";
+}
 
 export type LessonItem = {
   id: number;
@@ -21,17 +25,13 @@ export type CurrentUser = {
   username: string;
   email: string;
   role: "teacher" | "methodist";
-  teacher: {
-    id: number;
+  profile: {
     full_name: string;
     last_name: string;
     first_name: string;
     middle_name: string;
     workplace: string;
-    birth_date: string;
-    phone: string;
-    lesson_count: number;
-  } | null;
+  };
 };
 
 const dateFormat = new Intl.DateTimeFormat("ru-RU", {

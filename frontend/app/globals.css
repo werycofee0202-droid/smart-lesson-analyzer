@@ -25,7 +25,7 @@
     @apply sticky top-0 z-20;
   }
   .workspace-nav {
-    @apply fixed inset-x-0 bottom-0 z-20 grid grid-cols-3 gap-1 border-t border-line bg-white px-2 pt-1.5;
+    @apply fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 gap-1 border-t border-line bg-white px-2 pt-1.5;
     padding-bottom: max(.375rem, env(safe-area-inset-bottom));
   }
   .nav-item {

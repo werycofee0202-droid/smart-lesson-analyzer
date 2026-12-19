@@ -17,6 +17,7 @@ const paths = {
   lock: "M6 11h12v10H6zm2 0V7a4 4 0 0 1 8 0v4",
   message: "M4 5h16v12H9l-5 4zm4 5h8m-8 3h5",
   pause: "M9 5v14m6-14v14",
+  profile: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m12-14a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z",
   repeat: "m16 3 4 4-4 4M4 11V9a2 2 0 0 1 2-2h14M8 21l-4-4 4-4m12 0v2a2 2 0 0 1-2 2H4",
   upload: "M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4",
 } as const;
@@ -52,9 +53,11 @@ export function PublicLayout({ children }: { children: ReactNode }) {
 
 const statuses = {
   pending: { label: "В очереди", tone: "bg-slate-100 text-slate-700" },
-  processing: { label: "В обработке", tone: "bg-blue-100 text-blue-800" },
-  done: { label: "Готово", tone: "bg-emerald-50 text-emerald-800" },
+  processing: { label: "Расшифровка", tone: "bg-blue-100 text-blue-800" },
+  analyzing: { label: "Анализ урока", tone: "bg-blue-100 text-blue-800" },
+  done: { label: "Отчёт готов", tone: "bg-emerald-50 text-emerald-800" },
   error: { label: "Ошибка", tone: "bg-red-50 text-red-800" },
+  ai_error: { label: "Ошибка ИИ-анализа", tone: "bg-red-50 text-red-800" },
 } satisfies Record<LessonStatus, { label: string; tone: string }>;
 
 export function Status({ status }: { status: LessonStatus }) {

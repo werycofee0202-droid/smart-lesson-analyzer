@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { API_URL, formatDate, numberFormat, type CurrentUser, type LessonItem } from "./lesson-api";
+import { API_URL, formatDate, isLessonActive, numberFormat, type CurrentUser, type LessonItem } from "./lesson-api";
 import { Icon, PublicLayout, Status, Waveform } from "./ui";
 import { Workspace } from "./workspace";
 
@@ -16,8 +16,6 @@ export default function HomePage() {
   const subjectField = useRef<HTMLInputElement>(null);
   const uploadField = useRef<HTMLInputElement>(null);
   const [user, setUser] = useState<CurrentUser>();
-  const [teachers, setTeachers] = useState<{ id: number; full_name: string; workplace: string; lesson_count: number }[]>([]);
-  const [selectedTeacher, setSelectedTeacher] = useState("");
   const [authChecked, setAuthChecked] = useState(false);
   const [authError, setAuthError] = useState(false);
   const [lessons, setLessons] = useState<LessonItem[]>();
@@ -50,21 +48,6 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
-    if (!user || user.role !== "methodist") return;
-    const controller = new AbortController();
-    fetch(`${API_URL}/api/teachers/`, { credentials: "include", signal: controller.signal, cache: "no-store" })
-      .then(async (response) => {
-        if (!response.ok) throw new Error();
-        const data = await response.json();
-        if (!controller.signal.aborted) setTeachers(data.teachers);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setUploadError("Не удалось загрузить список педагогов.");
-      });
-    return () => controller.abort();
-  }, [user]);
-
-  useEffect(() => {
     if (!user) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
@@ -86,7 +69,7 @@ export default function HomePage() {
         if (controller.signal.aborted) return;
         setLessons(data.lessons);
         setHistoryError(false);
-        hadActiveLessons = data.lessons.some(({ status }) => status === "pending" || status === "processing");
+        hadActiveLessons = data.lessons.some(({ status }) => isLessonActive(status));
       } catch {
         if (controller.signal.aborted) return;
         setHistoryError(true);
@@ -113,10 +96,6 @@ export default function HomePage() {
     setUploadError("");
     const title = titleField.current?.value.trim();
     const file = uploadField.current?.files?.[0];
-    if (user?.role === "methodist" && !selectedTeacher) {
-      setUploadError("Выберите преподавателя.");
-      return;
-    }
     if (!title || !file) {
       setUploadError("Укажите название урока и выберите аудиофайл.");
       return;
@@ -128,7 +107,6 @@ export default function HomePage() {
       const body = new FormData();
       body.append("title", title);
       body.append("subject", subjectField.current?.value.trim() || "");
-      if (user?.role === "methodist") body.append("teacher_id", selectedTeacher);
       body.append("audio_file", file);
       const response = await fetch(`${API_URL}/api/lessons/`, {
         method: "POST",
@@ -177,16 +155,13 @@ export default function HomePage() {
 
   return (
     <Workspace user={user}>
-      {user.teacher && (
+      {user.role === "teacher" && user.profile.full_name && (
         <section className="panel mb-5 flex items-center justify-between gap-4 p-4" aria-label="Профиль педагога">
           <div className="min-w-0">
             <p className="text-xs text-muted">Педагог</p>
-            <p className="truncate font-semibold">{user.teacher.full_name}</p>
+            <p className="truncate font-semibold">{user.profile.full_name}</p>
           </div>
-          <div className="shrink-0 text-right">
-            <p className="text-2xl font-bold tabular-nums">{numberFormat.format(user.teacher.lesson_count)}</p>
-            <p className="text-xs text-muted">разборов</p>
-          </div>
+          <Link href="/profile" className="text-link shrink-0 text-sm">Профиль <Icon name="chevron" className="size-4" /></Link>
         </section>
       )}
       <section id="upload" aria-labelledby="page-title">
@@ -276,17 +251,9 @@ export default function HomePage() {
             Предмет
             <input ref={subjectField} className="field-control" placeholder="Например, информатика" maxLength={255} disabled={submitting} />
           </label>
-          {user.role === "methodist" ? (
-            <label className="field">
-              ФИО преподавателя
-              <select className="field-control" value={selectedTeacher} onChange={(event) => setSelectedTeacher(event.target.value)} required disabled={submitting}>
-                <option value="">Выберите педагога</option>
-                {teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.full_name}</option>)}
-              </select>
-            </label>
-          ) : user.teacher ? (
-            <p className="text-sm text-muted">Педагог: <strong>{user.teacher.full_name}</strong></p>
-          ) : null}
+          {user.role === "teacher" && user.profile.full_name && (
+            <p className="text-sm text-muted">Педагог <strong>{user.profile.full_name}</strong></p>
+          )}
           <label className="field">
             Аудиофайл
             <input ref={uploadField} className="field-control file:mr-2 file:rounded-md file:border-0 file:bg-blue-50 file:px-2 file:py-1 file:font-semibold file:text-accent-hover" type="file" accept={formats} required disabled={submitting} />
