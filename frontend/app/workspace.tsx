@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useRef, useState, useSyncExternalStore, type ReactNode, type TouchEvent } from "react";
 import { API_URL, type CurrentUser } from "./lesson-api";
 import { Brand, Icon } from "./ui";
 
@@ -21,6 +21,23 @@ export function Workspace({ children, user, lessonPage = false }: {
   const onHistory = lessonPage || hash === "#history";
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState("");
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+
+  function startSwipe(event: TouchEvent<HTMLElement>) {
+    if (lessonPage) return;
+    const touch = event.touches[0];
+    touchStart.current = { x: touch.clientX, y: touch.clientY };
+  }
+
+  function endSwipe(event: TouchEvent<HTMLElement>) {
+    if (lessonPage || !touchStart.current) return;
+    const touch = event.changedTouches[0];
+    const deltaX = touch.clientX - touchStart.current.x;
+    const deltaY = touch.clientY - touchStart.current.y;
+    touchStart.current = null;
+    if (Math.abs(deltaX) < 70 || Math.abs(deltaX) < Math.abs(deltaY) * 1.3) return;
+    window.location.hash = deltaX < 0 ? "history" : "upload";
+  }
 
   async function logout() {
     setLeaving(true);
@@ -73,7 +90,7 @@ export function Workspace({ children, user, lessonPage = false }: {
           <Icon name="exit" />Выйти
         </button>
       </nav>
-      <main className="workspace-main">
+      <main className="workspace-main" onTouchStart={startSwipe} onTouchEnd={endSwipe}>
         {error && <p className="notice-error mb-5" role="alert">{error}</p>}
         {children}
       </main>

@@ -102,3 +102,91 @@
   from { transform: scaleY(.55); }
   to { transform: scaleY(1); }
 }
+
+:root {
+  color-scheme: dark;
+  --color-canvas: #002f54;
+  --color-ink: #f4f8fc;
+  --color-muted: #b7cbdc;
+  --color-line: rgb(112 180 221 / 35%);
+  --color-accent: #38e4e6;
+  --color-accent-hover: #35a9ed;
+}
+
+@layer base {
+  html { background: #002f54; }
+  body {
+    background:
+      radial-gradient(ellipse at 50% 5%, rgb(28 117 188 / 24%), transparent 42rem),
+      #002f54;
+    color: #f4f8fc;
+  }
+  input, select, textarea { color-scheme: dark; }
+}
+
+@layer components {
+  .bg-slate-50 { background: rgb(3 55 91 / 88%); }
+  .text-slate-700 { color: #d2e3ef; }
+  .border-slate-300 { border-color: rgb(111 184 224 / 45%); }
+  .site-header { background: rgb(0 47 84 / 92%); border-color: var(--color-line); }
+  .brand-mark > span:first-child { background: #800020; color: white; box-shadow: 0 0 18px rgb(128 0 32 / 35%); }
+  .brand-subtitle { color: #39dce5; }
+  .workspace-nav {
+    background: rgb(0 47 84 / 96%);
+    border-color: rgb(99 181 226 / 45%);
+    backdrop-filter: blur(16px);
+  }
+  .nav-item { color: #c7dce9; }
+  .nav-item:hover, .nav-item[aria-current] { background: rgb(28 117 188 / 30%); color: white; }
+  .workspace-main { padding-top: 1.5rem; }
+  .panel, .report-panel, .upload-dialog {
+    border-color: rgb(111 184 224 / 38%);
+    background: linear-gradient(145deg, rgb(9 68 108 / 94%), rgb(0 39 72 / 98%));
+    color: #f4f8fc;
+    box-shadow: 0 14px 40px rgb(0 17 38 / 18%);
+  }
+  .upload-hero {
+    position: relative;
+    isolation: isolate;
+    border-color: rgb(70 174 224 / 55%);
+    background:
+      radial-gradient(ellipse at 95% 100%, rgb(56 228 230 / 35%), transparent 48%),
+      linear-gradient(140deg, #06133e, #064d7c 70%, #087da5);
+    color: white;
+  }
+  .upload-hero::before {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background:
+      radial-gradient(ellipse at 70% 50%, rgb(56 228 230 / 30%), transparent 48%),
+      repeating-linear-gradient(90deg, transparent 0 7px, rgb(0 10 34 / 34%) 7px 10px);
+    content: "";
+    pointer-events: none;
+  }
+  .button-primary {
+    background: #800020;
+    color: white;
+    box-shadow: 0 6px 20px rgb(128 0 32 / 28%);
+  }
+  .button-primary:hover { background: #a00036; }
+  .button-secondary, .field-control {
+    border-color: rgb(111 184 224 / 45%);
+    background: rgb(0 47 84 / 70%);
+    color: #f4f8fc;
+  }
+  .field-control::placeholder { color: #9bb9cd; }
+  .field-control:focus { border-color: #38e4e6; }
+  .icon-tile { background: rgb(28 117 188 / 28%); color: #7de8ef; }
+  .status { background: rgb(28 117 188 / 28%); color: #d7f6ff; }
+  .notice-error { border-color: rgb(255 126 148 / 40%); background: rgb(128 0 32 / 25%); color: #ffe2e8; }
+  .timecode { background: rgb(28 117 188 / 28%); color: #bceeff; }
+  .report-copy { color: #d2e3ef; }
+  .upload-dialog::backdrop { background: rgb(0 12 27 / 75%); backdrop-filter: blur(5px); }
+  @media (max-width: 63.999rem) {
+    .workspace-nav .nav-item { font-size: 0; min-height: 3.25rem; }
+    .workspace-nav .nav-item svg { width: 1.5rem; height: 1.5rem; }
+  }
+  .waveform path { stroke: rgb(130 220 238 / 45%); }
+  .waveform rect { fill: #38e4e6; }
+}

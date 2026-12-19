@@ -34,11 +34,9 @@ export function Icon({ name, ...props }: SVGProps<SVGSVGElement> & { name: IconN
 
 export function Brand() {
   return (
-    <Link href="/" className="inline-flex shrink-0 items-center gap-2.5 rounded-lg font-bold tracking-tight">
-      <span className="grid size-9 place-items-center rounded-[10px] bg-accent text-white">
-        <Icon name="audio" className="size-[19px]" />
-      </span>
-      <span className="text-xl">Speak-Peak</span>
+    <Link href="/" className="brand-mark inline-flex shrink-0 flex-col items-center gap-0.5 rounded-lg font-bold tracking-tight">
+      <span className="rounded-full px-3 py-0.5 text-lg leading-tight">Speak-Peak</span>
+      <span className="brand-subtitle text-[9px] font-medium">ИИ-распознаватель речи</span>
     </Link>
   );
 }

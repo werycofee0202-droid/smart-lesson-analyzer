@@ -106,7 +106,11 @@ function LessonView({ id }: { id: string }) {
           <h1 className="page-title min-w-0 [overflow-wrap:anywhere]">{lesson.title}</h1>
           <div role="status"><Status status={lesson.status} /></div>
         </div>
-        <p className="mt-2 text-sm text-muted">Загружено <time dateTime={lesson.created_at}>{formatDate(lesson.created_at)}</time></p>
+        <p className="mt-2 text-sm text-muted">
+          {lesson.teacher?.full_name && <span>{lesson.teacher.full_name} · </span>}
+          {lesson.subject && <span>{lesson.subject} · </span>}
+          Загружено <time dateTime={lesson.created_at}>{formatDate(lesson.created_at)}</time>
+        </p>
       </header>
 
       {audioSrc && (

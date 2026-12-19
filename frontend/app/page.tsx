@@ -13,8 +13,11 @@ export default function HomePage() {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
   const titleField = useRef<HTMLInputElement>(null);
+  const subjectField = useRef<HTMLInputElement>(null);
   const uploadField = useRef<HTMLInputElement>(null);
   const [user, setUser] = useState<CurrentUser>();
+  const [teachers, setTeachers] = useState<{ id: number; full_name: string; workplace: string; lesson_count: number }[]>([]);
+  const [selectedTeacher, setSelectedTeacher] = useState("");
   const [authChecked, setAuthChecked] = useState(false);
   const [authError, setAuthError] = useState(false);
   const [lessons, setLessons] = useState<LessonItem[]>();
@@ -45,6 +48,21 @@ export default function HomePage() {
     void checkSession();
     return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    if (!user || user.role !== "methodist") return;
+    const controller = new AbortController();
+    fetch(`${API_URL}/api/teachers/`, { credentials: "include", signal: controller.signal, cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (!controller.signal.aborted) setTeachers(data.teachers);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setUploadError("Не удалось загрузить список педагогов.");
+      });
+    return () => controller.abort();
+  }, [user]);
 
   useEffect(() => {
     if (!user) return;
@@ -95,6 +113,10 @@ export default function HomePage() {
     setUploadError("");
     const title = titleField.current?.value.trim();
     const file = uploadField.current?.files?.[0];
+    if (user?.role === "methodist" && !selectedTeacher) {
+      setUploadError("Выберите преподавателя.");
+      return;
+    }
     if (!title || !file) {
       setUploadError("Укажите название урока и выберите аудиофайл.");
       return;
@@ -105,6 +127,8 @@ export default function HomePage() {
     try {
       const body = new FormData();
       body.append("title", title);
+      body.append("subject", subjectField.current?.value.trim() || "");
+      if (user?.role === "methodist") body.append("teacher_id", selectedTeacher);
       body.append("audio_file", file);
       const response = await fetch(`${API_URL}/api/lessons/`, {
         method: "POST",
@@ -153,6 +177,18 @@ export default function HomePage() {
 
   return (
     <Workspace user={user}>
+      {user.teacher && (
+        <section className="panel mb-5 flex items-center justify-between gap-4 p-4" aria-label="Профиль педагога">
+          <div className="min-w-0">
+            <p className="text-xs text-muted">Педагог</p>
+            <p className="truncate font-semibold">{user.teacher.full_name}</p>
+          </div>
+          <div className="shrink-0 text-right">
+            <p className="text-2xl font-bold tabular-nums">{numberFormat.format(user.teacher.lesson_count)}</p>
+            <p className="text-xs text-muted">разборов</p>
+          </div>
+        </section>
+      )}
       <section id="upload" aria-labelledby="page-title">
         <h1 id="page-title" className="page-title">Разбор урока</h1>
         <p className="mt-2 text-sm leading-6 text-muted sm:text-base">Анализ аудиозаписей уроков для педагогов и методистов.</p>
@@ -195,6 +231,11 @@ export default function HomePage() {
                         <span className="icon-tile size-9"><Icon name="audio" /></span>
                         <span className="min-w-0">
                           <span className="block text-sm font-semibold [overflow-wrap:anywhere]">{lesson.title}</span>
+                          {(lesson.teacher?.full_name || lesson.subject) && (
+                            <span className="mt-0.5 block text-xs text-muted">
+                              {[lesson.teacher?.full_name, lesson.subject].filter(Boolean).join(" · ")}
+                            </span>
+                          )}
                           {lesson.status === "done" && (
                             <span className="mt-0.5 block text-xs text-muted">
                               {numberFormat.format(lesson.avg_wpm)} слов/мин · {numberFormat.format(lesson.word_count)} слов
@@ -231,6 +272,21 @@ export default function HomePage() {
             Название урока
             <input ref={titleField} className="field-control" placeholder="Например, введение в алгоритмы" maxLength={255} required disabled={submitting} />
           </label>
+          <label className="field">
+            Предмет
+            <input ref={subjectField} className="field-control" placeholder="Например, информатика" maxLength={255} disabled={submitting} />
+          </label>
+          {user.role === "methodist" ? (
+            <label className="field">
+              ФИО преподавателя
+              <select className="field-control" value={selectedTeacher} onChange={(event) => setSelectedTeacher(event.target.value)} required disabled={submitting}>
+                <option value="">Выберите педагога</option>
+                {teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.full_name}</option>)}
+              </select>
+            </label>
+          ) : user.teacher ? (
+            <p className="text-sm text-muted">Педагог: <strong>{user.teacher.full_name}</strong></p>
+          ) : null}
           <label className="field">
             Аудиофайл
             <input ref={uploadField} className="field-control file:mr-2 file:rounded-md file:border-0 file:bg-blue-50 file:px-2 file:py-1 file:font-semibold file:text-accent-hover" type="file" accept={formats} required disabled={submitting} />

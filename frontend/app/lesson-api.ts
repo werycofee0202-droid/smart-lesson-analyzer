@@ -5,6 +5,8 @@ export type LessonStatus = "pending" | "processing" | "done" | "error";
 export type LessonItem = {
   id: number;
   title: string;
+  subject?: string;
+  teacher?: { id: number; full_name: string } | null;
   status: LessonStatus;
   created_at: string;
   duration: number;
@@ -19,6 +21,17 @@ export type CurrentUser = {
   username: string;
   email: string;
   role: "teacher" | "methodist";
+  teacher: {
+    id: number;
+    full_name: string;
+    last_name: string;
+    first_name: string;
+    middle_name: string;
+    workplace: string;
+    birth_date: string;
+    phone: string;
+    lesson_count: number;
+  } | null;
 };
 
 const dateFormat = new Intl.DateTimeFormat("ru-RU", {
